@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Fretboard Learner</title>
+    <style>
+        :root {
+            --wood-color: #3e2723;
+            --fret-color: #b0bec5;
+            --string-color: #cfd8dc;
+            --inlay-color: #fffff0; /* Ivory */
+            --highlight-color: #ffeb3b; /* Color when a specific note is clicked */
+        }
+
+        body {
+            margin: 0;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+            background-color: #121212;
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden; /* Prevents scrolling */
+        }
+
+        /* Control Panel Styles */
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            padding: 10px;
+            background-color: #1e1e1e;
+            height: 50px;
+            align-items: center;
+        }
+
+        select, button {
+            padding: 8px 16px;
+            font-size: 16px;
+            border-radius: 8px;
+            border: none;
+            background-color: #333;
+            color: white;
+            outline: none;
+        }
+
+        /* Fretboard Styles */
+        .fretboard-container {
+            flex-grow: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+            position: relative;
+        }
+
+        .fretboard {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 80%; /* Takes up most of the screen */
+            background-color: var(--wood-color);
+            border-radius: 4px;
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .string {
+            display: flex;
+            flex-grow: 1;
+            width: 100%;
+            position: relative;
+        }
+
+        /* Drawing the actual guitar string lines */
+        .string::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background-color: var(--string-color);
+            transform: translateY(-50%);
+            z-index: 1;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.8);
+        }
+
+        /* Thicker strings for lower notes */
+        .string:nth-child(5)::before { height: 3px; }
+        .string:nth-child(6)::before { height: 4px; }
+
+        .fret {
+            flex: 1;
+            border-right: 3px solid var(--fret-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            z-index: 2; /* Keeps notes above strings */
+        }
+
+        /* The Nut (Fret 0) */
+        .fret:first-child {
+            border-right: 8px solid #ddd;
+            background-color: #2c1a16;
+            flex: 0.5; /* Slightly narrower than other frets */
+        }
+
+        .fret:last-child {
+            border-right: none;
+        }
+
+        /* Note Circle Styles */
+        .note {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background-color: #2196F3;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            visibility: hidden; /* Hidden by default */
+            z-index: 3;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .note.active {
+            visibility: visible;
+        }
+
+        .note.highlighted {
+            background-color: var(--highlight-color);
+            color: black;
+            transform: scale(1.2);
+            transition: all 0.2s;
+        }
+
+        /* Inlay Markers */
+        .inlays {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            pointer-events: none; /* Allows clicking through to notes */
+            z-index: 0;
+        }
+
+        .inlay-column {
+            flex: 1;
+            position: relative;
+        }
+
+        .inlay-column:first-child { flex: 0.5; } /* Match fret 0 width */
+
+        .dot {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            background-color: var(--inlay-color);
+            border-radius: 50%;
+            left: 50%;
+            transform: translateX(-50%);
+            opacity: 0.8;
+        }
+
+        /* Center dots */
+        .dot.center { top: calc(50% - 8px); }
+        
+        /* Fret 12 double dots (placed vertically between strings) */
+        .dot.top { top: 25%; }
+        .dot.bottom { bottom: 25%; }
+
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <select id="keySelect">
+            </select>
+        <select id="scaleSelect">
+            <option value="minorPentatonic">Minor Pentatonic</option>
+            <option value="major">Major (Ionian)</option>
+            <option value="naturalMinor">Natural Minor (Aeolian)</option>
+            <option value="majorPentatonic">Major Pentatonic</option>
+            <option value="blues">Blues Scale</option>
+        </select>
+        <button id="clearHighlightBtn">Clear Highlight</button>
+    </div>
+
+    <div class="fretboard-container">
+        <div class="fretboard" id="fretboard">
+            </div>
+    </div>
+
+    <script>
+        // --- 1. Data Definitions ---
+        const chromaticNotes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        
+        // Standard tuning, from High E (1st string) to Low E (6th string)
+        const standardTuning = ['E', 'B', 'G', 'D', 'A', 'E']; 
+        const numFrets = 12;
+
+        // Scale formulas based on semitone steps from the root note
+        const scales = {
+            major: [0, 2, 4, 5, 7, 9, 11],
+            naturalMinor: [0, 2, 3, 5, 7, 8, 10],
+            minorPentatonic: [0, 3, 5, 7, 10],
+            majorPentatonic: [0, 2, 4, 7, 9],
+            blues: [0, 3, 5, 6, 7, 10]
+        };
+
+        // State variables
+        let currentKey = 'E';
+        let currentScale = 'minorPentatonic';
+        let highlightedNoteName = null;
+
+        // --- 2. HTML Elements ---
+        const fretboardEl = document.getElementById('fretboard');
+        const keySelect = document.getElementById('keySelect');
+        const scaleSelect = document.getElementById('scaleSelect');
+        const clearHighlightBtn = document.getElementById('clearHighlightBtn');
+
+        // --- 3. Initialization Functions ---
+        function init() {
+            populateKeyDropdown();
+            buildFretboard();
+            updateFretboard();
+
+            // Event Listeners
+            keySelect.addEventListener('change', (e) => {
+                currentKey = e.target.value;
+                highlightedNoteName = null; // Reset highlight on change
+                updateFretboard();
+            });
+
+            scaleSelect.addEventListener('change', (e) => {
+                currentScale = e.target.value;
+                highlightedNoteName = null; // Reset highlight on change
+                updateFretboard();
+            });
+
+            clearHighlightBtn.addEventListener('click', () => {
+                highlightedNoteName = null;
+                updateFretboard();
+            });
+        }
+
+        function populateKeyDropdown() {
+            chromaticNotes.forEach(note => {
+                const option = document.createElement('option');
+                option.value = note;
+                option.textContent = note;
+                if(note === currentKey) option.selected = true;
+                keySelect.appendChild(option);
+            });
+        }
+
+        // --- 4. Fretboard Construction ---
+        function buildFretboard() {
+            fretboardEl.innerHTML = ''; // Clear existing
+
+            // Build Inlays first so they are behind the notes
+            const inlaysContainer = document.createElement('div');
+            inlaysContainer.className = 'inlays';
+            
+            // Fret 0 is index 0. We need columns up to numFrets
+            for (let i = 0; i <= numFrets; i++) {
+                const col = document.createElement('div');
+                col.className = 'inlay-column';
+                
+                // Single dots on 3, 5, 7, 9
+                if ([3, 5, 7, 9].includes(i)) {
+                    const dot = document.createElement('div');
+                    dot.className = 'dot center';
+                    col.appendChild(dot);
+                }
+                // Double dots on 12
+                if (i === 12) {
+                    const dot1 = document.createElement('div');
+                    dot1.className = 'dot top';
+                    const dot2 = document.createElement('div');
+                    dot2.className = 'dot bottom';
+                    col.appendChild(dot1);
+                    col.appendChild(dot2);
+                }
+                inlaysContainer.appendChild(col);
+            }
+            fretboardEl.appendChild(inlaysContainer);
+
+            // Build Strings and Frets
+            standardTuning.forEach(openNote => {
+                const stringEl = document.createElement('div');
+                stringEl.className = 'string';
+                
+                let currentNoteIndex = chromaticNotes.indexOf(openNote);
+
+                for (let fret = 0; fret <= numFrets; fret++) {
+                    const fretEl = document.createElement('div');
+                    fretEl.className = 'fret';
+                    
+                    const noteName = chromaticNotes[currentNoteIndex % 12];
+                    
+                    const noteEl = document.createElement('div');
+                    noteEl.className = 'note';
+                    noteEl.textContent = noteName;
+                    noteEl.dataset.noteName = noteName; // Store for easy access
+                    
+                    // Add click listener for isolating notes
+                    noteEl.addEventListener('click', () => {
+                        highlightedNoteName = noteName;
+                        updateFretboard();
+                    });
+
+                    fretEl.appendChild(noteEl);
+                    stringEl.appendChild(fretEl);
+                    
+                    currentNoteIndex++;
+                }
+                fretboardEl.appendChild(stringEl);
+            });
+        }
+
+        // --- 5. Logic for Calculating and Displaying Scales ---
+        function getNotesInScale(key, scaleName) {
+            const rootIndex = chromaticNotes.indexOf(key);
+            const scaleIntervals = scales[scaleName];
+            
+            return scaleIntervals.map(interval => {
+                return chromaticNotes[(rootIndex + interval) % 12];
+            });
+        }
+
+        function updateFretboard() {
+            const activeNotes = getNotesInScale(currentKey, currentScale);
+            const allNoteElements = document.querySelectorAll('.note');
+
+            allNoteElements.forEach(noteEl => {
+                const noteName = noteEl.dataset.noteName;
+                
+                // Reset classes
+                noteEl.classList.remove('active', 'highlighted');
+
+                // If the note is in the current scale, show it
+                if (activeNotes.includes(noteName)) {
+                    noteEl.classList.add('active');
+                    
+                    // Assign colors to make root notes stand out (optional but helpful)
+                    if (noteName === currentKey && !highlightedNoteName) {
+                        noteEl.style.backgroundColor = '#d32f2f'; // Red for Root note
+                    } else {
+                        noteEl.style.backgroundColor = '#2196F3'; // Blue for others
+                    }
+
+                    // If a specific note is clicked/highlighted, style it
+                    if (highlightedNoteName) {
+                        if (noteName === highlightedNoteName) {
+                            noteEl.classList.add('highlighted');
+                        } else {
+                            noteEl.classList.remove('active'); // Hide others to isolate
+                        }
+                    }
+                }
+            });
+        }
+
+        // Run the app
+        init();
+    </script>
+</body>
+</html>
